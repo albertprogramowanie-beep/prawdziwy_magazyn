@@ -3,12 +3,12 @@ from supabase import create_client
 from datetime import datetime
 
 # --- KONFIGURACJA ---
-st.set_page_config(page_title="Pro Magazyn v5", layout="wide")
+st.set_page_config(page_title="Pro Magazyn v6", layout="wide")
 
-# Funkcja pomocnicza do tworzenia "grubych" nagłówków
+# Funkcja pomocnicza do tworzenia grubych nagłówków
 def stylizowany_naglowek(tekst):
     st.markdown(f"""
-        <p style='font-size: 18px; font-weight: 900; color: #1f77b4; margin-bottom: -10px;'>
+        <p style='font-size: 16px; font-weight: 900; color: #31333F; margin-bottom: -10px; text-transform: uppercase;'>
             {tekst}
         </p>
     """, unsafe_allow_html=True)
@@ -65,31 +65,37 @@ if sprawdz_haslo():
                     st.rerun()
 
     # --- WIDOK GŁÓWNY ---
-    st.title("📦 System Zarządzania Magazynem")
+    st.title("📦 Magazyn")
 
     if dane:
-        # Filtrowanie
+        # --- FILTROWANIE ---
         col_f1, col_f2 = st.columns([2, 1])
-        szukaj = col_f1.text_input("🔍 Szukaj po nazwie...", "")
-        filtr_kat = col_f2.selectbox("📁 Kategoria", ["Wszystkie"] + istniejace_kategorie)
+        szukaj = col_f1.text_input("🔍 Szukaj...", "")
+        filtr_kat = col_f2.selectbox("📁 Filtruj kategorię", ["Wszystkie"] + istniejace_kategorie)
 
         produkty = [p for p in dane if szukaj.lower() in p['nazwa'].lower()]
         if filtr_kat != "Wszystkie":
             produkty = [p for p in produkty if p.get('kategoria') == filtr_kat]
 
-        # --- NAGŁÓWKI TABELI (GRUBE I CZYTELNE) ---
-        st.write("") # Odstęp
-        # Używamy jasnoszarego tła dla paska nagłówków
-        st.markdown("<div style='background-color: #f0f2f6; padding: 10px; border-radius: 5px;'>", unsafe_allow_html=True)
+        # --- STATYSTYKI NA GÓRZE (Mniej eksponowane) ---
+        total_val = sum(p['ilosc'] * p['cena'] for p in produkty)
+        total_items = sum(p['ilosc'] for p in produkty)
+        
+        st.write(f"Wartość produktów: **{total_val:,.2f} zł** | Łącznie: **{total_items} sztuk** | Pozycji: **{len(produkty)}**")
+        st.divider()
+
+        # --- NAGŁÓWKI TABELI ---
+        # Szare tło dla paska nagłówków dla lepszej czytelności
+        st.markdown("<div style='background-color: #f8f9fb; padding: 12px; border-radius: 4px; border: 1px solid #e6e9ef;'>", unsafe_allow_html=True)
         h_col1, h_col2, h_col3, h_col4, h_col5, h_col6 = st.columns([3, 1.5, 1.5, 1.5, 2, 2])
-        with h_col1: stylizowany_naglowek("NAZWA")
-        with h_col2: stylizowany_naglowek("ILOŚĆ")
-        with h_col3: stylizowany_naglowek("CENA")
-        with h_col4: stylizowany_naglowek("SUMA")
-        with h_col5: stylizowany_naglowek("DATA")
-        with h_col6: stylizowany_naglowek("AKCJE")
+        with h_col1: stylizowany_naglowek("Produkt")
+        with h_col2: stylizowany_naglowek("Ilość")
+        with h_col3: stylizowany_naglowek("Cena")
+        with h_col4: stylizowany_naglowek("Suma")
+        with h_col5: stylizowany_naglowek("Data")
+        with h_col6: stylizowany_naglowek("Akcje")
         st.markdown("</div>", unsafe_allow_html=True)
-        st.write("") # Odstęp
+        st.write("") 
 
         # --- WIERSZE DANYCH ---
         for p in produkty:
@@ -103,7 +109,7 @@ if sprawdz_haslo():
             col3.write(f"{p['cena']:.2f} zł")
             
             suma = p['ilosc'] * p['cena']
-            col4.markdown(f"<span style='color: #28a745; font-weight: bold;'>{suma:.2f} zł</span>", unsafe_allow_html=True)
+            col4.markdown(f"**{suma:.2f} zł**")
             
             col5.write(f"{p['data_dodania']}")
             
@@ -117,7 +123,7 @@ if sprawdz_haslo():
                         st.rerun()
                 
                 with b2.popover("🗑️"):
-                    ile = st.number_input("Ile odjąć?", 1, p['ilosc'], key=f"d_{p['id']}")
+                    ile = st.number_input("Odejmij", 1, p['ilosc'], key=f"d_{p['id']}")
                     if st.button("OK", key=f"del_{p['id']}", use_container_width=True):
                         nowa_il = p['ilosc'] - ile
                         if nowa_il <= 0:
@@ -125,11 +131,7 @@ if sprawdz_haslo():
                         else:
                             supabase.table("magazyn").update({"ilosc": nowa_il}).eq("id", p['id']).execute()
                         st.rerun()
-            st.divider() # Linia oddzielająca wiersze dla przejrzystości
-        
-        # Podsumowanie na dole
-        total_all = sum(p['ilosc'] * p['cena'] for p in produkty)
-        st.success(f"### 💰 Łączna wartość magazynu: {total_all:,.2f} zł")
+            st.divider()
         
     else:
         st.info("Magazyn jest pusty.")
