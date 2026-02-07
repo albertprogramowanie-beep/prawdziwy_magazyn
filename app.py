@@ -3,10 +3,7 @@ from supabase import create_client
 from datetime import datetime
 
 # --- KONFIGURACJA ---
-st.set_page_config(page_title="Pro Magazyn", layout="wide")
-
-# --- LISTA KATEGORII (Możesz tu dodać własne) ---
-KATEGORIE = ["Spożywcze", "Narzędzia", "Elektronika", "Chemia", "Inne"]
+st.set_page_config(page_title="Magazyn Personalizowany", layout="wide")
 
 def sprawdz_haslo():
     if "zalogowano" not in st.session_state:
@@ -34,46 +31,62 @@ if sprawdz_haslo():
     
     # --- FUNKCJE BAZY ---
     def pobierz_dane():
-        res = supabase.table("magazyn").select("*").order("data_dodania", desc=True).execute()
-        return res.data if res.data else []
+        try:
+            res = supabase.table("magazyn").select("*").order("data_dodania", desc=True).execute()
+            return res.data if res.data else []
+        except Exception as e:
+            st.error(f"Błąd bazy: {e}")
+            return []
+
+    dane = pobierz_dane()
+    
+    # Dynamiczne wyciąganie kategorii z tego, co już jest w bazie
+    istniejace_kategorie = sorted(list(set(p.get('kategoria', 'Ogólne') for p in dane))) if dane else ["Ogólne"]
 
     # --- PANEL BOCZNY (DODAWANIE) ---
     with st.sidebar:
         st.header("➕ Dodaj Produkt")
         with st.form("add_form", clear_on_submit=True):
-            n = st.text_input("Nazwa")
-            kat = st.selectbox("Kategoria", KATEGORIE)
+            n = st.text_input("Nazwa produktu")
+            
+            # ZMIANA: Teraz wpisujesz kategorię ręcznie
+            kat = st.text_input("Kategoria (wpisz nową lub istniejącą)", placeholder="np. Spożywcze, Narzędzia...")
+            
             i = st.number_input("Ilość", min_value=1)
-            c = st.number_input("Cena (zł)", min_value=0.0)
+            c = st.number_input("Cena (zł)", min_value=0.0, format="%.2f")
             d = st.date_input("Data", value=datetime.now())
-            if st.form_submit_button("Zapisz"):
-                if n:
+            
+            if st.form_submit_button("Zapisz w magazynie"):
+                if n and kat:
                     supabase.table("magazyn").insert({
-                        "nazwa": n, "kategoria": kat, "ilosc": i, "cena": c, "data_dodania": str(d)
+                        "nazwa": n, "kategoria": kat.capitalize(), "ilosc": i, "cena": c, "data_dodania": str(d)
                     }).execute()
                     st.rerun()
+                else:
+                    st.warning("Uzupełnij nazwę i kategorię!")
 
     # --- WIDOK GŁÓWNY ---
-    st.title("📦 Panel Zarządzania Magazynem")
-    dane = pobierz_dane()
+    st.title("📦 System Zarządzania Magazynem")
 
     if dane:
-        # --- WYSZUKIWANIE I FILTROWANIE ---
+        # --- WYSZUKIWANIE I DYNAMICZNE FILTROWANIE ---
         col_f1, col_f2 = st.columns([2, 1])
         szukaj = col_f1.text_input("🔍 Szukaj po nazwie...", "")
-        filtr_kat = col_f2.selectbox("📁 Filtruj kategorię", ["Wszystkie"] + KATEGORIE)
+        
+        # Filtr pokazuje tylko to, co faktycznie wpisałeś do bazy
+        filtr_kat = col_f2.selectbox("📁 Wybierz kategorię z bazy", ["Wszystkie"] + istniejace_kategorie)
 
         # Logika filtrowania
         produkty = [p for p in dane if szukaj.lower() in p['nazwa'].lower()]
         if filtr_kat != "Wszystkie":
-            produkty = [p for p in produkty if p['kategoria'] == filtr_kat]
+            produkty = [p for p in produkty if p.get('kategoria') == filtr_kat]
 
-        # Statystyki przefiltrowane
+        # Statystyki
         total_val = sum(p['ilosc'] * p['cena'] for p in produkty)
-        st.subheader(f"Wartość widocznych produktów: {total_val:,.2f} zł")
+        st.subheader(f"Wartość dla widoku: {total_val:,.2f} zł")
         st.divider()
 
-        # --- LISTA ---
+        # --- LISTA PRODUKTÓW ---
         for p in produkty:
             c1, c2, c3, c4 = st.columns([3, 2, 2, 2])
             with c1:
@@ -81,23 +94,23 @@ if sprawdz_haslo():
                 st.caption(f"🏷️ {p.get('kategoria', 'Ogólne')} | 📅 {p['data_dodania']}")
             
             c2.write(f"{p['ilosc']} szt. x {p['cena']:.2f} zł")
-            c3.write(f"Suma: **{p['ilosc'] * p['cena']:.2f} zł**")
+            c3.write(f"Wartość: **{p['ilosc'] * p['cena']:.2f} zł**")
             
             with c4:
-                btn_col1, btn_col2 = st.columns(2)
+                b1, b2 = st.columns(2)
                 # EDYCJA
-                with btn_col1.popover("✏️ Edytuj"):
-                    nowa_nazwa = st.text_input("Nowa nazwa", p['nazwa'], key=f"edit_n_{p['id']}")
-                    nowa_kat = st.selectbox("Nowa kategoria", KATEGORIE, index=KATEGORIE.index(p['kategoria']) if p['kategoria'] in KATEGORIE else 0, key=f"edit_k_{p['id']}")
-                    nowa_cena = st.number_input("Nowa cena", value=float(p['cena']), key=f"edit_c_{p['id']}")
-                    if st.button("Zapisz zmiany", key=f"save_{p['id']}"):
-                        supabase.table("magazyn").update({"nazwa": nowa_nazwa, "kategoria": nowa_kat, "cena": nowa_cena}).eq("id", p['id']).execute()
+                with b1.popover("✏️"):
+                    nowa_n = st.text_input("Nazwa", p['nazwa'], key=f"n_{p['id']}")
+                    nowa_k = st.text_input("Kategoria", p.get('kategoria', 'Ogólne'), key=f"k_{p['id']}")
+                    nowa_c = st.number_input("Cena", value=float(p['cena']), key=f"c_{p['id']}")
+                    if st.button("Zapisz", key=f"s_{p['id']}"):
+                        supabase.table("magazyn").update({"nazwa": nowa_n, "kategoria": nowa_k, "cena": nowa_c}).eq("id", p['id']).execute()
                         st.rerun()
 
-                # ZDEJMOWANIE / USUWANIE
-                with btn_col2.popover("🗑️ Usuń"):
-                    ile = st.number_input("Ile odjąć?", 1, p['ilosc'], key=f"del_{p['id']}")
-                    if st.button("Potwierdź", key=f"btn_{p['id']}", use_container_width=True):
+                # USUWANIE
+                with b2.popover("🗑️"):
+                    ile = st.number_input("Ile sztuk?", 1, p['ilosc'], key=f"d_{p['id']}")
+                    if st.button("Odejmij", key=f"del_{p['id']}", use_container_width=True):
                         nowa_il = p['ilosc'] - ile
                         if nowa_il <= 0:
                             supabase.table("magazyn").delete().eq("id", p['id']).execute()
@@ -105,4 +118,4 @@ if sprawdz_haslo():
                             supabase.table("magazyn").update({"ilosc": nowa_il}).eq("id", p['id']).execute()
                         st.rerun()
     else:
-        st.info("Brak produktów w magazynie.")
+        st.info("Magazyn jest pusty. Wpisz pierwszy produkt i kategorię w bocznym panelu.")
